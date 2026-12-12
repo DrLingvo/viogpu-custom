@@ -1,0 +1,58 @@
+diff --git a/viogpu/common/viogpu_pci.h b/viogpu/common/viogpu_pci.h
+index 06edc9e..d8caf9c 100644
+--- a/viogpu/common/viogpu_pci.h
++++ b/viogpu/common/viogpu_pci.h
+@@ -2,6 +2,17 @@
+ 
+ #define REDHAT_PCI_VENDOR_ID          0x1AF4
+ 
++/* viogpu-custom: PCI identity presented by the (patched) QEMU device.
++   Override at build time with /DVIOGPU_CUSTOM_VENDOR_ID=... /DVIOGPU_CUSTOM_DEVICE_ID=...
++   (the build script injects these from config.env). Must match the INF hardware id
++   and the x-pci-vendor-id / x-pci-device-id passed to the virtio-gpu device in QEMU. */
++#ifndef VIOGPU_CUSTOM_VENDOR_ID
++#define VIOGPU_CUSTOM_VENDOR_ID 0x1AF5
++#endif
++#ifndef VIOGPU_CUSTOM_DEVICE_ID
++#define VIOGPU_CUSTOM_DEVICE_ID 0x1050
++#endif
++
+ #define PORT_MASK                     0xFFFF
+ #define VIRTIO_GPU_MSIX_CONFIG_VECTOR 0
+ 
+diff --git a/viogpu/viogpudo/viogpudo.cpp b/viogpu/viogpudo/viogpudo.cpp
+index f950814..8057341 100644
+--- a/viogpu/viogpudo/viogpudo.cpp
++++ b/viogpu/viogpudo/viogpudo.cpp
+@@ -93,7 +93,7 @@ BOOLEAN VioGpuDod::CheckHardware()
+     }
+     DbgPrint(TRACE_LEVEL_INFORMATION,
+              ("<--- %s VendorId = 0x%04X DeviceId = 0x%04X\n", __FUNCTION__, Header.VendorID, Header.DeviceID));
+-    if (Header.VendorID == REDHAT_PCI_VENDOR_ID && Header.DeviceID == 0x1050)
++    if (Header.VendorID == VIOGPU_CUSTOM_VENDOR_ID && Header.DeviceID == VIOGPU_CUSTOM_DEVICE_ID)
+     {
+         SetVgaDevice(Header.SubClass == PCI_SUBCLASS_VID_VGA_CTLR);
+         return TRUE;
+@@ -486,6 +486,8 @@ NTSTATUS VioGpuDod::QueryAdapterInfo(_In_ CONST DXGKARG_QUERYADAPTERINFO *pQuery
+                 }
+                 pDriverCaps->SupportNonVGA = IsVgaDevice();
+                 pDriverCaps->SupportSmoothRotation = TRUE;
++                // viogpu-custom: advertise a GDI-compatible 256x3x16 gamma ramp (accept-only stub).
++                pDriverCaps->GammaRampCaps.Gamma_Rgb256x3x16 = 1;
+                 DbgPrint(TRACE_LEVEL_VERBOSE, ("<--- %s 1\n", __FUNCTION__));
+                 return STATUS_SUCCESS;
+             }
+@@ -1800,9 +1802,11 @@ NTSTATUS VioGpuDod::IsVidPnPathFieldsValid(CONST D3DKMDT_VIDPN_PRESENT_PATH *pPa
+                   MAX_CHILDREN));
+         return STATUS_GRAPHICS_INVALID_VIDEO_PRESENT_TARGET;
+     }
+-    else if (pPath->GammaRamp.Type != D3DDDI_GAMMARAMP_DEFAULT)
++    else if (pPath->GammaRamp.Type != D3DDDI_GAMMARAMP_DEFAULT &&
++             pPath->GammaRamp.Type != D3DDDI_GAMMARAMP_RGB256x3x16)
+     {
+-        DbgPrint(TRACE_LEVEL_ERROR, ("pPath contains a gamma ramp (0x%I64x)", pPath->GammaRamp.Type));
++        DbgPrint(TRACE_LEVEL_ERROR,
++                 ("pPath contains an unsupported gamma ramp (0x%I64x)", pPath->GammaRamp.Type));
+         return STATUS_GRAPHICS_GAMMA_RAMP_NOT_SUPPORTED;
+     }
+     else if ((pPath->ContentTransformation.Scaling != D3DKMDT_VPPS_IDENTITY) &&

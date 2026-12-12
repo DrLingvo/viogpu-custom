@@ -1,0 +1,53 @@
+name: driver
+
+# Build + test-sign viogpudo on Windows using the EWDK (self-contained, no VS
+# install). EWDK is large, so set repo variable EWDK_ISO_URL to a direct ISO
+# link (Actions -> Variables). Without it the job explains what to set.
+#
+# NOTE: this is the iteration target - EWDK setup specifics are expected to be
+# tuned here across a couple of runs.
+on:
+  push:
+    paths: ['patches/viogpu/**', 'scripts/build-driver.ps1', 'scripts/apply-identity.sh', 'config.env', '.github/workflows/driver.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check EWDK source
+        shell: pwsh
+        run: |
+          if (-not "${{ vars.EWDK_ISO_URL }}") {
+            Write-Host "::error::Set repo variable EWDK_ISO_URL to a direct EWDK .iso link (Settings -> Secrets and variables -> Actions -> Variables)."
+            exit 1
+          }
+
+      - name: Download + mount EWDK
+        shell: pwsh
+        run: |
+          $iso = "$env:RUNNER_TEMP\ewdk.iso"
+          Write-Host "Downloading EWDK..."
+          Invoke-WebRequest -Uri "${{ vars.EWDK_ISO_URL }}" -OutFile $iso
+          $m = Mount-DiskImage -ImagePath $iso -PassThru
+          $drive = ($m | Get-Volume).DriveLetter
+          "EWDK_ROOT=$drive`:\" | Out-File -FilePath $env:GITHUB_ENV -Append
+          Write-Host "EWDK mounted at $drive:"
+
+      - name: Build + test-sign driver (in EWDK env)
+        shell: cmd
+        run: |
+          call "%EWDK_ROOT%BuildEnv\SetupBuildEnv.cmd"
+          pwsh -File scripts\build-driver.ps1 -Configuration Release -Arch x64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: viogpudo-signed
+          path: |
+            .build/driver/virtio-win/**/viogpudo.sys
+            .build/driver/virtio-win/**/viogpudo.inf
+            .build/driver/virtio-win/**/viogpudo.cat
+          if-no-files-found: warn

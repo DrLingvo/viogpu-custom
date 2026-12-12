@@ -1,0 +1,58 @@
+diff --git a/hw/display/virtio-gpu-pci.c b/hw/display/virtio-gpu-pci.c
+index 22659ca..239454c 100644
+--- a/hw/display/virtio-gpu-pci.c
++++ b/hw/display/virtio-gpu-pci.c
+@@ -23,6 +23,11 @@
+ 
+ static const Property virtio_gpu_pci_base_properties[] = {
+     DEFINE_VIRTIO_GPU_PCI_PROPERTIES(VirtIOPCIProxy),
++    /* viogpu-custom: present a non-virtio PCI identity to the guest. */
++    DEFINE_PROP_UINT32("x-pci-vendor-id", VirtIOGPUPCIBase, custom_vendor_id, 0xFFFFFFFF),
++    DEFINE_PROP_UINT32("x-pci-device-id", VirtIOGPUPCIBase, custom_device_id, 0xFFFFFFFF),
++    DEFINE_PROP_UINT32("x-pci-sub-vendor-id", VirtIOGPUPCIBase, custom_sub_vendor_id, 0xFFFFFFFF),
++    DEFINE_PROP_UINT32("x-pci-sub-device-id", VirtIOGPUPCIBase, custom_sub_device_id, 0xFFFFFFFF),
+ };
+ 
+ static void virtio_gpu_pci_base_realize(VirtIOPCIProxy *vpci_dev, Error **errp)
+@@ -51,6 +56,25 @@ static void virtio_gpu_pci_base_realize(VirtIOPCIProxy *vpci_dev, Error **errp)
+         return;
+     }
+ 
++    /* viogpu-custom: after virtio-pci assigned 1AF4:1050, optionally override the
++     * identity in config space. The virtio PCI capability structures are not keyed
++     * to VEN/DEV, so the guest virtio driver keeps working under the new ids. */
++    {
++        uint8_t *cfg = vpci_dev->pci_dev.config;
++        if (vgpu->custom_vendor_id != 0xFFFFFFFF) {
++            pci_set_word(cfg + PCI_VENDOR_ID, (uint16_t)vgpu->custom_vendor_id);
++        }
++        if (vgpu->custom_device_id != 0xFFFFFFFF) {
++            pci_set_word(cfg + PCI_DEVICE_ID, (uint16_t)vgpu->custom_device_id);
++        }
++        if (vgpu->custom_sub_vendor_id != 0xFFFFFFFF) {
++            pci_set_word(cfg + PCI_SUBSYSTEM_VENDOR_ID, (uint16_t)vgpu->custom_sub_vendor_id);
++        }
++        if (vgpu->custom_sub_device_id != 0xFFFFFFFF) {
++            pci_set_word(cfg + PCI_SUBSYSTEM_ID, (uint16_t)vgpu->custom_sub_device_id);
++        }
++    }
++
+     for (i = 0; i < g->conf.max_outputs; i++) {
+         object_property_set_link(OBJECT(g->scanout[i].con), "device",
+                                  OBJECT(vpci_dev), &error_abort);
+diff --git a/include/hw/virtio/virtio-gpu-pci.h b/include/hw/virtio/virtio-gpu-pci.h
+index 225cbbc..c314553 100644
+--- a/include/hw/virtio/virtio-gpu-pci.h
++++ b/include/hw/virtio/virtio-gpu-pci.h
+@@ -28,6 +28,11 @@ OBJECT_DECLARE_SIMPLE_TYPE(VirtIOGPUPCIBase, VIRTIO_GPU_PCI_BASE)
+ struct VirtIOGPUPCIBase {
+     VirtIOPCIProxy parent_obj;
+     VirtIOGPUBase *vgpu;
++    /* viogpu-custom: optional PCI identity overrides (0xFFFFFFFF = keep virtio default). */
++    uint32_t custom_vendor_id;
++    uint32_t custom_device_id;
++    uint32_t custom_sub_vendor_id;
++    uint32_t custom_sub_device_id;
+ };
+ 
+ /* to share between PCI and VGA */

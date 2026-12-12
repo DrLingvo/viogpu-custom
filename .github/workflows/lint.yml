@@ -1,0 +1,36 @@
+name: lint
+
+# Fast checks: scripts lint cleanly and both patch sets still apply to the
+# pinned upstream commits. This is the canary for every push.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y shellcheck
+          shellcheck scripts/*.sh
+      - name: show config
+        run: |
+          set -a; . ./config.env; set +a
+          echo "config v$CONFIG_VERSION  VEN=$PCI_VENDOR_ID DEV=$PCI_DEVICE_ID name='$ADAPTER_NAME'"
+      - name: driver patches apply to pinned virtio-win
+        run: |
+          set -a; . ./config.env; set +a
+          git init -q vw && git -C vw remote add origin "$VIRTIO_WIN_REPO"
+          git -C vw fetch --depth 1 origin "$VIRTIO_WIN_REF"
+          git -C vw checkout -q -f FETCH_HEAD
+          for p in patches/viogpu/*.patch; do echo "check $p"; git -C vw apply --check "$GITHUB_WORKSPACE/$p"; done
+      - name: qemu patches apply to pinned qemu
+        run: |
+          set -a; . ./config.env; set +a
+          git init -q qe && git -C qe remote add origin "$QEMU_REPO"
+          git -C qe fetch --depth 1 origin "$QEMU_REF"
+          git -C qe checkout -q -f FETCH_HEAD
+          for p in patches/qemu/*.patch; do echo "check $p"; git -C qe apply --check "$GITHUB_WORKSPACE/$p"; done

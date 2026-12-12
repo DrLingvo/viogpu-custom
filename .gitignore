@@ -1,0 +1,7 @@
+.build/
+*.iso
+*.sys
+*.cat
+*.cer
+*.pfx
+props.txt

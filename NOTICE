@@ -1,0 +1,25 @@
+viogpu-custom
+=============
+
+This repository contains ONLY patches and build scripts. It does not vendor
+upstream source. The build fetches upstream at the commits pinned in config.env
+and applies the patches under patches/.
+
+Upstream components and their licenses (retained from upstream):
+
+- virtio-win / kvm-guest-drivers-windows (viogpudo and shared code)
+  https://github.com/virtio-win/kvm-guest-drivers-windows
+  Licensed by its authors (Red Hat and contributors); see that project's
+  LICENSE files. viogpudo is a GPL/BSD-licensed Windows display-only driver.
+
+- QEMU
+  https://github.com/qemu/qemu
+  GNU GPL version 2 (see QEMU's COPYING).
+
+The patches in patches/ are modifications to those upstream files and inherit
+the license of the file they modify. The scripts under scripts/ and the CI
+workflows are provided under the same terms as the upstream they drive.
+
+Note: the "Intel(R) UHD Graphics 630" adapter string set via config.env is a
+guest-visible label only. The driver is test-signed with a locally generated
+certificate; it is NOT signed by, affiliated with, or endorsed by Intel.
