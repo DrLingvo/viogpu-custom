@@ -1,0 +1,76 @@
+name: release
+
+# Publish a release: push a tag v* (must match VERSION in install.sh) or run
+# from the Actions tab with a tag. Patches are re-checked against pinned
+# upstream, then the add-on tree is staged and published as a tarball.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'release tag, must match VERSION in install.sh (e.g. v0.1.0)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checks
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y shellcheck
+          shellcheck -S error install.sh scripts/*.sh tools/*.sh
+          set -a; . ./config.env; set +a
+          for g in "$VIRTIO_WIN_REPO $VIRTIO_WIN_REF patches/viogpu" "$QEMU_REPO $QEMU_REF patches/qemu"; do
+            set -- $g; d=$(mktemp -d); git init -q "$d"; git -C "$d" remote add origin "$1"
+            git -C "$d" fetch --depth 1 origin "$2"; git -C "$d" checkout -q -f FETCH_HEAD
+            for p in "$GITHUB_WORKSPACE"/$3/*.patch; do echo "check $p"; git -C "$d" apply --check "$p"; done
+          done
+      - name: Version matches the tag
+        run: |
+          v=$(sed -n 's/^VERSION="\(.*\)"/\1/p' install.sh)
+          tag="${{ github.event.inputs.tag }}"; tag="${tag:-$GITHUB_REF_NAME}"
+          [ "v$v" = "$tag" ] || { echo "VERSION=$v does not match tag $tag" >&2; exit 1; }
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+      - name: Stage
+        run: |
+          bash tools/stage-release.sh rel
+          tar czf "viogpu-custom-${TAG}.tar.gz" -C rel .
+          cp install.sh "install.sh"
+          cp rel/SHA256SUMS SHA256SUMS
+          ls -la
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes=$(cat <<EOF
+          viogpu-custom ${TAG}: independent Proxmox host-tools add-on.
+
+          Guest virtio-gpu driver (viogpudo) customization: gamma-ramp stub,
+          Intel-looking adapter name, non-virtio PCI identity ($(sed -n 's/^PCI_VENDOR_ID=//p' rel/config.env):$(sed -n 's/^PCI_DEVICE_ID=//p' rel/config.env)).
+          Host add-on respects the shared CONTRACT.md: shared lock, own state,
+          own 70-viogpu-custom.args fragment; does NOT touch pve-qemu / kvm.ko / vga.
+
+          The QEMU identity-override patch (patches/qemu) is meant to be folded into
+          the realpc QEMU build (realpc owns the QEMU layer), not applied to the host.
+
+          Install on the Proxmox host:
+            curl -fsSLO https://github.com/DrLingvo/viogpu-custom/releases/download/${TAG}/install.sh
+            curl -fsSLO https://github.com/DrLingvo/viogpu-custom/releases/download/${TAG}/viogpu-custom-${TAG}.tar.gz
+            mkdir -p viogpu-custom && tar xzf viogpu-custom-${TAG}.tar.gz -C viogpu-custom
+            bash install.sh --from viogpu-custom --vmid <N> --yes
+
+          NOTE: the signed guest driver is not bundled until EWDK_ISO_URL is set and
+          the driver workflow runs; this release is the host add-on + patches.
+          EOF
+          )
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "viogpu-custom-${TAG}.tar.gz" install.sh SHA256SUMS -R "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" "viogpu-custom-${TAG}.tar.gz" install.sh SHA256SUMS -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" -t "$TAG" -n "$notes"
+          fi
