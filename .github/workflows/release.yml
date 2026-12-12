@@ -41,7 +41,6 @@ jobs:
         run: |
           bash tools/stage-release.sh rel
           tar czf "viogpu-custom-${TAG}.tar.gz" -C rel .
-          cp install.sh "install.sh"
           cp rel/SHA256SUMS SHA256SUMS
           ls -la
       - name: Create release
